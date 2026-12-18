@@ -36,6 +36,17 @@ class TestClient {
             std::bind(&TestClient::handleWriteRequest, this, asio::placeholders::error));
     }
 
+    // Sends more bytes of the request already started with sendRequest() (a
+    // second write, as a client that writes the headers and the body apart).
+    void sendMore(const std::string& data) {
+        std::ostream requestStream(&request_);
+        requestStream << data;
+        asio::async_write(
+            socket_,
+            request_,
+            std::bind(&TestClient::handleWriteRequest, this, asio::placeholders::error));
+    }
+
     void sendRequestWithExpect100(const std::string& headers, const std::string& body) {
         // Store the body for later use if we get 100 Continue
         expect100Body_ = body;

@@ -416,6 +416,31 @@ TEST_CASE("server with request handler", "[server]") {
         REQUIRE(mockRequestHandler.getNoCalls() == 1);
         REQUIRE(mockRequestHandler2.getNoCalls() == 0);
     }
+    SECTION("it should get the whole body when it comes in more than one read") {
+        mockRequestHandler.setReturnToClient(true);
+        const std::string body = "{\"frequencyOffset\": 0}";
+        const std::string headers =
+            "PUT /api/settings HTTP/1.1\r\n"
+            "Host: 127.0.0.1\r\n"
+            "Content-Type: application/json\r\n"
+            "Connection: close\r\n"
+            "Content-Length: " +
+            std::to_string(body.size()) + "\r\n\r\n";
+        // headers alone, then the body; and a split inside the body
+        for (const size_t split : {size_t{0}, size_t{5}}) {
+            CAPTURE(split);
+            TestClient client(ioc);
+            openConnection(client, "127.0.0.1", port);
+            auto fut = createFutureResult(client, ExpectedResult::Headers);
+            client.sendRequest(headers + body.substr(0, split));
+            std::this_thread::sleep_for(50ms);
+            client.sendMore(body.substr(split));
+
+            auto res = fut.get();
+            Request req = mockRequestHandler.getReceivedRequest();
+            CHECK(req.body_ == convertToCharVec(body));
+        }
+    }
     SECTION("it should return 413 when content exceeds max size") {
         mockRequestHandler.setReturnToClient(true);
         const std::string requestHeaders =

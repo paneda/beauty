@@ -163,6 +163,9 @@ class Connection : public std::enable_shared_from_this<Connection> {
     // Non-zero when WsParser returned indeterminate (partial frame) and
     // partially decoded payload bytes occupy [0, wsParseOffset_).
     size_t wsParseOffset_ = 0;
+    // Body bytes of a non-multipart request already in recvBuffer_ while the
+    // rest is read: the next HTTP read is placed after them.
+    size_t bodyReadOffset_ = 0;
 
     // WebSocket write state tracking
     bool writeInProgress_ = false;
