@@ -434,9 +434,7 @@ TEST_CASE("server with request handler", "[server]") {
             openConnection(client, "127.0.0.1", port);
             const int callsBefore = mockRequestHandler.getNoCalls();
             auto fut = createFutureResult(client, ExpectedResult::Content, 2);
-            client.sendRequest(headers + body.substr(0, split));
-            std::this_thread::sleep_for(50ms);
-            client.sendMore(body.substr(split));
+            client.sendRequestInParts(headers + body.substr(0, split), body.substr(split), 50ms);
 
             auto res = fut.get();
             CHECK(res.statusCode_ == 200);
@@ -460,9 +458,7 @@ TEST_CASE("server with request handler", "[server]") {
 
         openConnection(c, "127.0.0.1", port);
         auto fut = createFutureResult(c, ExpectedResult::Content, 2);
-        c.sendRequest(start);
-        std::this_thread::sleep_for(50ms);
-        c.sendMore(rest);
+        c.sendRequestInParts(start, rest, 50ms);
 
         auto res = fut.get();
         CHECK(res.statusCode_ == 200);
