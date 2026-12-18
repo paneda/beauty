@@ -13,8 +13,21 @@ void RequestParser::reset() {
     state_ = method_start;
 }
 
-RequestParser::result_type RequestParser::parse(Request &req, std::vector<char> &content) {
-    auto begin = content.begin();
+RequestParser::result_type RequestParser::parse(Request &req,
+                                                std::vector<char> &content,
+                                                size_t from) {
+    if (state_ == post) {
+        // More of a body: its bytes are already in place after the ones
+        // received before. Copying them on again would repeat them.
+        const size_t received = content.size() - from;
+        const size_t take = received < contentLength_ ? received : contentLength_;
+        contentLength_ -= take;
+        req.noInitialBodyBytesReceived_ += take;
+        content.resize(from + take);
+        return contentLength_ == 0 ? good_complete : good_part;
+    }
+
+    auto begin = content.begin() + from;
     auto end = content.end();
     size_t totalContentLength = content.size();
 

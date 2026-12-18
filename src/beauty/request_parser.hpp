@@ -33,7 +33,10 @@ class RequestParser {
     // Parse some data. The enum return value is good when a complete request
     // has been parsed, bad if the data is invalid, good_part when more
     // data is required.
-    result_type parse(Request &req, std::vector<char> &content);
+    // from: where the new data starts in content. While a body is being
+    // received (after good_part), content holds the body bytes received so
+    // far in [0, from) and the new ones after them.
+    result_type parse(Request &req, std::vector<char> &content, size_t from = 0);
 
    private:
     // Handle the next character of input.

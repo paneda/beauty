@@ -228,14 +228,19 @@ void Connection::doRead() {
         return;
     }
 
-    // HTTP path — read into the full buffer from position 0.
+    // HTTP path — read into the full buffer, after the body bytes of this
+    // request already received (from position 0 for a new request).
+    const size_t offset = bodyReadOffset_;
     recvBuffer_.resize(maxContentSize_);
     socket_->asyncReadSome(
-        asio::buffer(recvBuffer_), [this, self](std::error_code ec, std::size_t bytesTransferred) {
+        asio::buffer(recvBuffer_.data() + offset, maxContentSize_ - offset),
+        [this, self, offset](std::error_code ec, std::size_t bytesTransferred) {
             if (!ec) {
                 lastActivityTime_ = std::chrono::steady_clock::now();
-                recvBuffer_.resize(bytesTransferred);
-                RequestParser::result_type result = requestParser_.parse(request_, recvBuffer_);
+                recvBuffer_.resize(offset + bytesTransferred);
+                bodyReadOffset_ = 0;
+                RequestParser::result_type result =
+                    requestParser_.parse(request_, recvBuffer_, offset);
 
                 if (result == RequestParser::good_complete) {
                     if (requestDecoder_.decodeRequest(request_, recvBuffer_)) {
@@ -292,7 +297,10 @@ void Connection::doRead() {
                             return;
                         } else if (request_.contentLength_ > 0) {
                             // If we haven't received all body bytes yet, but expect some,
-                            // we need to wait for more data
+                            // we need to wait for more data, read after those received.
+                            // good_part also means unfinished headers: then no body byte
+                            // has been received and the next read starts at 0.
+                            bodyReadOffset_ = request_.getNoInitialBodyBytesReceived();
                             doRead();
                             return;
                         }

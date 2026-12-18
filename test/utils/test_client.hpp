@@ -1,4 +1,5 @@
 #include <asio.hpp>
+#include <chrono>
 #include <condition_variable>
 #include <deque>
 #include <functional>
@@ -10,7 +11,7 @@
 
 class TestClient {
    public:
-    TestClient(asio::io_context& ioc) : resolver_(ioc), socket_(ioc) {}
+    TestClient(asio::io_context& ioc) : resolver_(ioc), socket_(ioc), partTimer_(ioc) {}
     TestClient(const TestClient&) = delete;
     TestClient& operator=(const TestClient&) = delete;
     void connect(const std::string& server, const std::string& port) {
@@ -34,6 +35,41 @@ class TestClient {
             socket_,
             request_,
             std::bind(&TestClient::handleWriteRequest, this, asio::placeholders::error));
+    }
+
+    // Sends a request in two writes, as a client that writes the headers and
+    // the body apart: second goes out delay after first's write has completed
+    // (never while it is pending). The response is read as for sendRequest().
+    void sendRequestInParts(const std::string& first,
+                            const std::string& second,
+                            std::chrono::milliseconds delay) {
+        currentRequestMethod_ = extractMethodFromRequest(first);
+        secondPart_ = second;
+
+        std::ostream requestStream(&request_);
+        requestStream << first;
+        asio::async_write(
+            socket_, request_, [this, delay](const std::error_code& err, std::size_t) {
+                handleWriteRequest(err);
+                if (err) {
+                    return;
+                }
+                partTimer_.expires_after(delay);
+                partTimer_.async_wait([this](const std::error_code& timerErr) {
+                    if (timerErr) {
+                        return;
+                    }
+                    asio::async_write(socket_,
+                                      asio::buffer(secondPart_),
+                                      [](const std::error_code& writeErr, std::size_t) {
+                                          if (writeErr) {
+                                              std::cout
+                                                  << "Error second part: " << writeErr.message()
+                                                  << ":" << writeErr.value() << "\n";
+                                          }
+                                      });
+                });
+            });
     }
 
     void sendRequestWithExpect100(const std::string& headers, const std::string& body) {
@@ -641,6 +677,9 @@ class TestClient {
     asio::ip::tcp::resolver resolver_;
     asio::ip::tcp::socket socket_;
     asio::streambuf request_;
+    // the second write of sendRequestInParts(), and its delay
+    std::string secondPart_;
+    asio::steady_timer partTimer_;
     asio::streambuf response_;
     size_t expectedContentLength_;
     std::mutex mutex_;

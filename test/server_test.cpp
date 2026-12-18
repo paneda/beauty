@@ -416,6 +416,55 @@ TEST_CASE("server with request handler", "[server]") {
         REQUIRE(mockRequestHandler.getNoCalls() == 1);
         REQUIRE(mockRequestHandler2.getNoCalls() == 0);
     }
+    SECTION("it should get the whole body when it comes in more than one read") {
+        mockRequestHandler.setReturnToClient(true);
+        mockRequestHandler.setMockedReply(Reply::status_type::ok, "ok");
+        const std::string body = "{\"frequencyOffset\": 0}";
+        const std::string headers =
+            "PUT /api/settings HTTP/1.1\r\n"
+            "Host: 127.0.0.1\r\n"
+            "Content-Type: application/json\r\n"
+            "Connection: close\r\n"
+            "Content-Length: " +
+            std::to_string(body.size()) + "\r\n\r\n";
+        // headers alone, then the body; and a split inside the body
+        for (const size_t split : {size_t{0}, size_t{5}}) {
+            CAPTURE(split);
+            TestClient client(ioc);
+            openConnection(client, "127.0.0.1", port);
+            const int callsBefore = mockRequestHandler.getNoCalls();
+            auto fut = createFutureResult(client, ExpectedResult::Content, 2);
+            client.sendRequestInParts(headers + body.substr(0, split), body.substr(split), 50ms);
+
+            auto res = fut.get();
+            CHECK(res.statusCode_ == 200);
+            CHECK(mockRequestHandler.getNoCalls() == callsBefore + 1);
+            Request req = mockRequestHandler.getReceivedRequest();
+            CHECK(req.body_ == convertToCharVec(body));
+        }
+    }
+    SECTION("it should complete a request whose first read ends inside the headers") {
+        mockRequestHandler.setReturnToClient(true);
+        mockRequestHandler.setMockedReply(Reply::status_type::ok, "ok");
+        // Content-Length is parsed before a header that a full first read
+        // (1024 bytes, the receive buffer) cuts.
+        std::string start =
+            "PUT /api/settings HTTP/1.1\r\n"
+            "Content-Length: 1\r\n"
+            "X-Filler: ";
+        start += std::string(1024 - start.size(), 'a');
+        REQUIRE(start.size() == 1024);
+        const std::string rest = "aaaa\r\nConnection: close\r\n\r\nx";
+
+        openConnection(c, "127.0.0.1", port);
+        auto fut = createFutureResult(c, ExpectedResult::Content, 2);
+        c.sendRequestInParts(start, rest, 50ms);
+
+        auto res = fut.get();
+        CHECK(res.statusCode_ == 200);
+        CHECK(mockRequestHandler.getNoCalls() == 1);
+        CHECK(mockRequestHandler.getReceivedRequest().body_ == convertToCharVec("x"));
+    }
     SECTION("it should return 413 when content exceeds max size") {
         mockRequestHandler.setReturnToClient(true);
         const std::string requestHeaders =
