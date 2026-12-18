@@ -297,8 +297,10 @@ void Connection::doRead() {
                             return;
                         } else if (request_.contentLength_ > 0) {
                             // If we haven't received all body bytes yet, but expect some,
-                            // we need to wait for more data, read after those received
-                            bodyReadOffset_ = recvBuffer_.size();
+                            // we need to wait for more data, read after those received.
+                            // good_part also means unfinished headers: then no body byte
+                            // has been received and the next read starts at 0.
+                            bodyReadOffset_ = request_.getNoInitialBodyBytesReceived();
                             doRead();
                             return;
                         }
